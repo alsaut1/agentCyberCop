@@ -17,6 +17,7 @@ use windows::Win32::System::Services::{
     CloseServiceHandle, ENUM_SERVICE_STATUS_PROCESSW, EnumServicesStatusExW, OpenSCManagerW, SC_ENUM_PROCESS_INFO,
     SC_MANAGER_ENUMERATE_SERVICE, SERVICE_STATE_ALL, SERVICE_WIN32,
 };
+use windows::Win32::Storage::FileSystem::GetLongPathNameW;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::core::{PCWSTR, PWSTR};
 use winreg::RegKey;
@@ -87,6 +88,9 @@ pub struct Port {
     pub user: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub process: String,
+    /// Full path of the program in one form: Win32, without the \\?\ prefix, long names instead of 8.3 short ones.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub path: String,
 }
 
 pub fn now() -> u64 {
@@ -300,10 +304,10 @@ pub fn services(errors: &mut Vec<String>) -> (Vec<Service>, HashMap<u32, Vec<Str
     (out, by_pid)
 }
 
-fn process_name(pid: u32, services: &HashMap<u32, Vec<String>>) -> String {
-    let base = match pid {
-        0 => return String::new(),
-        4 => "System".to_string(),
+/// → ("svchost.exe (Dhcp)", "C:\\Windows\\System32\\svchost.exe"): the program name with its services, and the full path.
+fn process_info(pid: u32, services: &HashMap<u32, Vec<String>>) -> (String, String) {
+    let path = match pid {
+        0 | 4 => String::new(),
         _ => unsafe {
             match OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) {
                 Ok(h) => {
@@ -311,25 +315,50 @@ fn process_name(pid: u32, services: &HashMap<u32, Vec<String>>) -> String {
                     let mut len = buf.len() as u32;
                     let ok = QueryFullProcessImageNameW(h, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
                     let _ = CloseHandle(h);
-                    if ok {
-                        let full = String::from_utf16_lossy(&buf[..len as usize]);
-                        full.rsplit('\\').next().unwrap_or_default().to_string()
-                    } else {
-                        String::new()
-                    }
+                    if ok { long_path(&String::from_utf16_lossy(&buf[..len as usize])) } else { String::new() }
                 }
                 Err(_) => String::new(),
             }
         },
     };
-    match services.get(&pid) {
+    let base = match pid {
+        0 => return (String::new(), String::new()),
+        4 => "System".to_string(),
+        _ => path.rsplit('\\').next().unwrap_or_default().to_string(),
+    };
+    let name = match services.get(&pid) {
         Some(names) if !base.is_empty() => {
             let mut n = names.clone();
             n.sort();
             format!("{base} ({})", n.join(", "))
         }
         _ => base,
+    };
+    (name, path)
+}
+
+/// Path without the \\?\ prefix (\\?\UNC\server\share → \\server\share).
+fn strip_verbatim(p: &str) -> String {
+    if let Some(rest) = p.strip_prefix(r"\\?\UNC\") {
+        format!(r"\\{rest}")
+    } else if let Some(rest) = p.strip_prefix(r"\\?\") {
+        rest.to_string()
+    } else {
+        p.to_string()
     }
+}
+
+/// One form of the path: without \\?\ and with long names (PROGRA~1 → Program Files). If Windows cannot expand it
+/// (no access to a folder on the way), the path stays as it is.
+fn long_path(p: &str) -> String {
+    let p = strip_verbatim(p);
+    let wide: Vec<u16> = p.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut buf = vec![0u16; 1024];
+    let n = unsafe { GetLongPathNameW(PCWSTR(wide.as_ptr()), Some(&mut buf)) } as usize;
+    if n == 0 || n >= buf.len() {
+        return p;
+    }
+    strip_verbatim(&String::from_utf16_lossy(&buf[..n]))
 }
 
 fn table<T>(get: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Option<Vec<u8>> {
@@ -354,7 +383,8 @@ fn table<T>(get: impl Fn(Option<*mut core::ffi::c_void>, &mut u32) -> u32) -> Op
 pub fn ports(services: &HashMap<u32, Vec<String>>) -> Vec<Port> {
     let mut out = BTreeSet::new();
     let mut add = |proto: &str, address: String, port: u16, pid: u32| {
-        out.insert(Port { proto: proto.into(), address, port, user: String::new(), process: process_name(pid, services) });
+        let (process, path) = process_info(pid, services);
+        out.insert(Port { proto: proto.into(), address, port, user: String::new(), process, path });
     };
     unsafe {
         if let Some(b) = table::<MIB_TCPTABLE_OWNER_PID>(|p, n| GetExtendedTcpTable(p, n, false, AF_INET.0 as u32, TCP_TABLE_OWNER_PID_LISTENER, 0)) {
@@ -458,7 +488,14 @@ pub fn collect() -> Inventory {
 
 #[cfg(test)]
 mod tests {
-    use super::program_of;
+    use super::{program_of, strip_verbatim};
+
+    #[test]
+    fn port_program_path_one_form() {
+        assert_eq!(strip_verbatim(r"\\?\C:\Windows\System32\svchost.exe"), r"C:\Windows\System32\svchost.exe");
+        assert_eq!(strip_verbatim(r"\\?\UNC\srv\share\a.exe"), r"\\srv\share\a.exe");
+        assert_eq!(strip_verbatim(r"C:\PROGRA~1\a.exe"), r"C:\PROGRA~1\a.exe");
+    }
 
     #[test]
     fn service_program_without_arguments() {

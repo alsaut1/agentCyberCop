@@ -1,6 +1,7 @@
-//! Listening sockets from /proc/net/{tcp,tcp6,udp,udp6} with the owning user. The process name is added only
-//! where /proc/<pid>/fd is readable without extra privileges: the agent deliberately has no CAP_SYS_PTRACE,
-//! which would allow more than reading.
+//! Listening sockets from /proc/net/{tcp,tcp6,udp,udp6} with the owning user. The process name and the full path of
+//! its program (/proc/<pid>/exe, as the kernel gives it, including a trailing " (deleted)" when the file was removed
+//! or replaced) are added only where /proc/<pid>/fd is readable without extra privileges: the agent deliberately has
+//! no CAP_SYS_PTRACE, which would allow more than reading.
 
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
@@ -16,6 +17,8 @@ pub struct Port {
     pub user: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub process: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub path: String,
 }
 
 fn addr(hex: &str, v6: bool) -> Option<String> {
@@ -55,7 +58,8 @@ pub fn parse_table(text: &str, v6: bool, udp: bool) -> Vec<(String, u16, u64, u3
     out
 }
 
-fn socket_owners() -> HashMap<u64, String> {
+/// socket inode → (process name, program path).
+fn socket_owners() -> HashMap<u64, (String, String)> {
     let mut map = HashMap::new();
     let Ok(dir) = fs::read_dir("/proc") else { return map };
     for entry in dir.flatten() {
@@ -63,12 +67,13 @@ fn socket_owners() -> HashMap<u64, String> {
         let Some(pid) = pid.to_str().filter(|s| s.chars().all(|c| c.is_ascii_digit())) else { continue };
         let Ok(fds) = fs::read_dir(format!("/proc/{pid}/fd")) else { continue };
         let comm = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default().trim().to_string();
+        let exe = fs::read_link(format!("/proc/{pid}/exe")).map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
         for fd in fds.flatten() {
             if let Ok(target) = fs::read_link(fd.path()) {
                 let t = target.to_string_lossy();
                 if let Some(inode) = t.strip_prefix("socket:[").and_then(|s| s.strip_suffix(']'))
                     && let Ok(i) = inode.parse() {
-                        map.entry(i).or_insert_with(|| comm.clone());
+                        map.entry(i).or_insert_with(|| (comm.clone(), exe.clone()));
                     }
             }
         }
@@ -94,9 +99,9 @@ pub fn collect() -> Vec<Port> {
     for (file, proto, v6, udp) in [("tcp", "tcp", false, false), ("tcp6", "tcp", true, false), ("udp", "udp", false, true), ("udp6", "udp", true, true)] {
         let Ok(text) = fs::read_to_string(format!("/proc/net/{file}")) else { continue };
         for (address, port, inode, uid) in parse_table(&text, v6, udp) {
-            let process = owners.get(&inode).cloned().unwrap_or_default();
+            let (process, path) = owners.get(&inode).cloned().unwrap_or_default();
             let user = names.get(&uid).cloned().unwrap_or_else(|| if uid == u32::MAX { String::new() } else { uid.to_string() });
-            set.insert(Port { proto: proto.into(), address, port, user, process });
+            set.insert(Port { proto: proto.into(), address, port, user, process, path });
         }
     }
     set.into_iter().collect()

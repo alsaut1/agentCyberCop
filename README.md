@@ -11,7 +11,9 @@ Linux:
 - operating system and kernel versions;
 - installed packages with versions (dpkg or rpm), including the source package — the control centre matches them
   against the security advisories of the distribution itself (with [Trivy](https://github.com/aquasecurity/trivy));
-- running services, listening ports, Docker images (only if the agent user is added to the `docker` group);
+- running services, listening ports with the owning process and the full path of its program (as the kernel shows
+  it, with « (deleted)» when the file was removed or replaced), Docker images (only if the agent user is added to the
+  `docker` group);
 - versions of site engines (WordPress with plugins, Joomla, Drupal);
 - signs of a break-in: new users (name, uid, home folder, shell) and who is in the `sudo`, `wheel` or `admin` group,
   new SSH keys (fingerprint and the `authorized_keys` file, never the key itself or its comment), scheduled tasks
@@ -26,7 +28,8 @@ Linux:
 Windows:
 
 - system version and build;
-- installed programs (as «Programs and Features» lists them), services, listening ports with the owning process;
+- installed programs (as «Programs and Features» lists them), services, listening ports with the owning process and
+  the full path of its program (without the `\\?\` prefix, with long names instead of short 8.3 ones);
 - missing system updates, asked from Windows itself (Windows Update, or the organisation's WSUS server if a policy
   says so); only the search runs, nothing is downloaded or installed. The control centre looks up which
   vulnerabilities each update fixes in Microsoft's Security Update Guide. For third-party programs only the list is
