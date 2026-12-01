@@ -36,7 +36,7 @@ const NOFOLLOW: u32 = 0o400000; // Linux O_NOFOLLOW: refuse to open a symbolic l
 const NOFOLLOW: u32 = 0x0020_0000; // FILE_FLAG_OPEN_REPARSE_POINT: open a link itself, not its target
 
 /// Read a file the agent account controls without following links (the reader may be root or SYSTEM).
-fn read_plain(path: &Path) -> Result<Vec<u8>, String> {
+pub fn read_plain(path: &Path) -> Result<Vec<u8>, String> {
     #[cfg(unix)]
     let f = fs::OpenOptions::new().read(true).custom_flags(NOFOLLOW as i32).open(path);
     #[cfg(windows)]
@@ -140,8 +140,17 @@ pub fn apply(state: &Path, bin: &Path, current: &str) -> Result<String, String> 
     Ok(format!("updated {current} -> {} (signed with the {key} key)", offer.version))
 }
 
-/// `cybercop-agent apply-update` run by the root updater service.
+/// `cybercop-agent apply-update` run by the root updater service. Linux: the same flag may instead carry a setup
+/// request from the agent (nothing but the request itself) — then the units are put in place (`setup`).
 pub fn apply_command() -> i32 {
+    #[cfg(unix)]
+    {
+        let ready = crate::state::dir().join("update").join("ready");
+        if read_plain(&ready).is_ok_and(|d| crate::setup::is_request(&d)) {
+            let _ = fs::remove_file(&ready);
+            return crate::setup::run(true);
+        }
+    }
     let current = installed_version(Path::new(BIN)).unwrap_or_else(|| crate::VERSION.to_string());
     match apply(&crate::state::dir(), Path::new(BIN), &current) {
         Ok(msg) => {

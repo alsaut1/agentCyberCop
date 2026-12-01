@@ -251,6 +251,11 @@ fn packages_changed_at() -> u64 {
 }
 
 pub fn collect() -> Indicators {
+    collect_with_ports(crate::inventory::ports::collect())
+}
+
+/// With the listening ports already read (the collector reads them first, then drops CAP_SYS_PTRACE).
+pub fn collect_with_ports(ports: Vec<crate::inventory::ports::Port>) -> Indicators {
     let passwd = fs::read_to_string("/etc/passwd").unwrap_or_default();
     let mut users = parse_passwd(&passwd);
     mark_admins(&mut users, &fs::read_to_string("/etc/group").unwrap_or_default());
@@ -267,7 +272,7 @@ pub fn collect() -> Indicators {
         user_services: crate::systemd::user_services(&homes),
         packages_changed_at: packages_changed_at(),
         users,
-        ports: crate::inventory::ports::collect(),
+        ports,
     }
 }
 

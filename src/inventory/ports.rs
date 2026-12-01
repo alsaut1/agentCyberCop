@@ -1,7 +1,7 @@
-//! Listening sockets from /proc/net/{tcp,tcp6,udp,udp6} with the owning user. The process name and the full path of
+//! Listening sockets from /proc/net/{tcp,tcp6,udp,udp6} with the owning user, the process name and the full path of
 //! its program (/proc/<pid>/exe, as the kernel gives it, including a trailing " (deleted)" when the file was removed
-//! or replaced) are added only where /proc/<pid>/fd is readable without extra privileges: the agent deliberately has
-//! no CAP_SYS_PTRACE, which would allow more than reading.
+//! or replaced). Since 0.8.0 the collector reads them as root with CAP_SYS_PTRACE (needed for other users'
+//! processes) and drops that right right after; the agent service itself has no rights and reads nothing here.
 
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};

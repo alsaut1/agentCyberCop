@@ -98,12 +98,13 @@ dependencies = [
 
 [[package]]
 name = "cybercop-agent"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.23.1",
  "ed25519-dalek",
  "embed-resource",
  "getrandom",
+ "libc",
  "serde",
  "serde_json",
  "sha2",

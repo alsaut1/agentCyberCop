@@ -27,7 +27,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 # Oldest version this installer accepts: the version of the tag it was published with.
-$MinVersion = "0.2.0"
+$MinVersion = "0.8.0"
 # Release keys, "name:base64-public-key": main and spare (the maintainer keeps the secret halves offline).
 $ReleaseKeys = @("main:v1uiLKxvYbHr42+wVOqPtFOWNk/IxiElaVT1uGvRg+k=", "spare:ilfuIb2sW3tq5YJQDx9fLwRicTvrA+8j8VO498GVIuQ=")
 $Prefix = "cybercop-agent-release-v1"

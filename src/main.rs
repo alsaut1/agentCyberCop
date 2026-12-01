@@ -4,6 +4,10 @@ mod auth;
 #[cfg(unix)]
 mod auth_linux;
 #[cfg(unix)]
+mod caps;
+#[cfg(unix)]
+mod collector;
+#[cfg(unix)]
 mod auth_parse;
 mod client;
 mod daemon;
@@ -14,6 +18,8 @@ mod inventory;
 mod release;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod sdb;
+#[cfg(unix)]
+mod setup;
 mod state;
 #[cfg(unix)]
 mod systemd;
@@ -110,6 +116,10 @@ fn main() {
         #[cfg(windows)]
         Some("system-tick") => win::tick::run(),
         Some("apply-update") => update::apply_command(),
+        #[cfg(unix)]
+        Some("collect") => collector::run(),
+        #[cfg(unix)]
+        Some("setup") => setup::run(false),
         Some("indicators") => {
             println!("{}", serde_json::to_string_pretty(&indicators::collect()).expect("json"));
             0

@@ -8,7 +8,9 @@
 # centre which version is current, downloads it, and installs it only if its Ed25519 signature verifies with one
 # of the release keys (main or spare) and the version is not older than this script. The signature is made offline
 # by the maintainer; the control centre cannot produce one. Then it creates the system user cybercop-agent,
-# installs a systemd service and registers the server. The agent only reads and reports; it opens no ports.
+# registers the server and lets the agent put its systemd units in place (`cybercop-agent setup`): the network
+# service under cybercop-agent without extra rights, the collector (root with reduced rights, no network) every
+# minute, and the updater. The agent only reads and reports; it opens no ports.
 #
 #   --server URL                    another control centre (https only)
 #   --install-python3-cryptography  RHEL 8 family: agree in advance to install the distribution package needed
@@ -19,13 +21,14 @@ set -eu
 SERVER="https://agent.cybercop.gtva.net"
 # Oldest version this installer accepts: the version of the tag it was published with. An older signed version may
 # have known holes, so a control centre cannot push one to a new server.
-MIN_VERSION="0.2.0"
+MIN_VERSION="0.8.0"
 # Release keys, "name:base64-public-key" separated by spaces: main and spare (the maintainer keeps the secret halves
 # offline). Without keys nothing can be installed.
 RELEASE_KEYS="main:v1uiLKxvYbHr42+wVOqPtFOWNk/IxiElaVT1uGvRg+k= spare:ilfuIb2sW3tq5YJQDx9fLwRicTvrA+8j8VO498GVIuQ="
 PREFIX="cybercop-agent-release-v1"
 BIN=/usr/local/bin/cybercop-agent
 STATE=/var/lib/cybercop-agent
+COLLECTOR_DIR=/var/lib/cybercop-agent-collector
 UNIT=/etc/systemd/system/cybercop-agent.service
 USER_NAME=cybercop-agent
 
@@ -50,10 +53,12 @@ while [ $# -gt 0 ]; do
 done
 
 if [ "$UNINSTALL" = yes ]; then
-  systemctl disable --now cybercop-agent cybercop-agent-update.path 2>/dev/null || true
-  rm -f "$UNIT" "$BIN" /etc/systemd/system/cybercop-agent-update.service /etc/systemd/system/cybercop-agent-update.path
+  systemctl disable --now cybercop-agent cybercop-agent-collector.timer cybercop-agent-update.path 2>/dev/null || true
+  systemctl stop cybercop-agent-collector.service 2>/dev/null || true
+  rm -f "$UNIT" "$BIN" /etc/systemd/system/cybercop-agent-collector.service /etc/systemd/system/cybercop-agent-collector.timer \
+    /etc/systemd/system/cybercop-agent-update.service /etc/systemd/system/cybercop-agent-update.path
   systemctl daemon-reload 2>/dev/null || true
-  rm -rf "$STATE"
+  rm -rf "$STATE" "$COLLECTOR_DIR"
   id "$USER_NAME" >/dev/null 2>&1 && userdel "$USER_NAME" 2>/dev/null || true
   say "removed. Revoke the agent in the control centre as well."
   exit 0
@@ -172,62 +177,6 @@ fi
 install -m 0755 -o root -g root "$TMP/cybercop-agent" "$BIN"
 install -d -m 0700 -o "$USER_NAME" -g "$USER_NAME" "$STATE"
 
-cat > "$UNIT" <<UNIT
-[Unit]
-Description=HT CYBERCOP agent (Watcher): inventory and signs of a break-in, read-only
-Wants=network-online.target
-After=network-online.target
-
-[Service]
-User=$USER_NAME
-Group=$USER_NAME
-ExecStart=$BIN run
-Restart=on-failure
-RestartSec=60
-# Read-only access to files of other users (package databases, crontabs, authorized_keys). Nothing else.
-AmbientCapabilities=CAP_DAC_READ_SEARCH
-CapabilityBoundingSet=CAP_DAC_READ_SEARCH
-NoNewPrivileges=yes
-ProtectSystem=strict
-ProtectHome=read-only
-ReadWritePaths=$STATE
-PrivateTmp=yes
-PrivateDevices=yes
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
-RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
-RestrictSUIDSGID=yes
-LockPersonality=yes
-MemoryMax=256M
-CPUQuota=25%
-Nice=10
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-
-# Root updater: started when the agent has downloaded and checked a signed version; checks it again on its own copy.
-cat > /etc/systemd/system/cybercop-agent-update.service <<UNIT
-[Unit]
-Description=HT CYBERCOP agent updater (installs a signed version only)
-
-[Service]
-Type=oneshot
-ExecStart=$BIN apply-update
-UNIT
-cat > /etc/systemd/system/cybercop-agent-update.path <<UNIT
-[Unit]
-Description=HT CYBERCOP agent: a downloaded update is waiting
-
-[Path]
-PathExists=$STATE/update/ready
-Unit=cybercop-agent-update.service
-
-[Install]
-WantedBy=multi-user.target
-UNIT
-
 if [ ! -f "$STATE/agent.json" ]; then
   if command -v runuser >/dev/null 2>&1; then
     runuser -u "$USER_NAME" -- "$BIN" enroll --server "$SERVER" "$CODE" || die "registration failed"
@@ -235,9 +184,9 @@ if [ ! -f "$STATE/agent.json" ]; then
     su -s /bin/sh "$USER_NAME" -c "'$BIN' enroll --server '$SERVER' '$CODE'" || die "registration failed"
   fi
 fi
-systemctl daemon-reload
+# The units come from the agent itself (the same texts as on an update): the network service without extra rights,
+# the collector (root with reduced rights, no network) every minute, the updater. The first collection runs now.
+"$BIN" setup || die "setup failed (see the lines above and: journalctl -u cybercop-agent-collector)"
 # restart, not just start: on a reinstall over a running agent the old process would keep running the old binary
-systemctl enable cybercop-agent cybercop-agent-update.path >/dev/null 2>&1
 systemctl restart cybercop-agent
-systemctl start cybercop-agent-update.path
 say "installed $VERSION; the first inventory appears in the control centre within a few minutes"

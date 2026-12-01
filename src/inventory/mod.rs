@@ -39,6 +39,11 @@ pub fn hostname() -> String {
 }
 
 pub fn collect() -> Inventory {
+    collect_with_ports(ports::collect())
+}
+
+/// With the listening ports already read (the collector reads them first, then drops CAP_SYS_PTRACE).
+pub fn collect_with_ports(ports: Vec<ports::Port>) -> Inventory {
     let mut errors = Vec::new();
     let packages = packages::collect(&mut errors);
     let services = services::collect(&mut errors);
@@ -52,7 +57,7 @@ pub fn collect() -> Inventory {
         kernel: os::kernel(),
         packages,
         services,
-        ports: ports::collect(),
+        ports,
         docker: docker::collect(),
         webapps: webapps::collect(),
         errors,

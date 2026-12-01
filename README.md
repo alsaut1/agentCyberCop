@@ -12,8 +12,9 @@ Linux:
 - installed packages with versions (dpkg or rpm), including the source package — the control centre matches them
   against the security advisories of the distribution itself (with [Trivy](https://github.com/aquasecurity/trivy));
 - running services, listening ports with the owning process and the full path of its program (as the kernel shows
-  it, with « (deleted)» when the file was removed or replaced), Docker images (only if the agent user is added to the
-  `docker` group);
+  it, with « (deleted)» when the file was removed or replaced), Docker images (one read-only request to the Docker
+  socket, like the package list; the agent's user does not need to be in the `docker` group — that would give the
+  networked part full control over Docker; if you added it, remove it: `sudo gpasswd -d cybercop-agent docker`);
 - versions of site engines (WordPress with plugins, Joomla, Drupal);
 - signs of a break-in: new users (name, uid, home folder, shell) and who is in the `sudo`, `wheel` or `admin` group,
   new SSH keys (fingerprint and the `authorized_keys` file, never the key itself or its comment), scheduled tasks
@@ -46,13 +47,17 @@ service and task (the installer created them, the file matches a signed release)
 Windows also: installed application compatibility databases (`sdbinst`): GUID, path, SHA-256 and what is inside —
 which programs they apply to, which shims, whether they make programs load other code.
 
+On Linux all of this is read by the collector (see «What it installs»), on Windows by the SYSTEM task; the part that
+talks to the network only sends it.
+
 Password guessing (on Linux SSH, mail — Postfix, Dovecot, Exim — and FTP — vsftpd, ProFTPD, Pure-FTPd; on Windows
 RDP and SSH): the agent reads only the new log records since its last pass (the systemd journal, or the syslog files;
 the servers' own logs — Exim's main log, ProFTPD's and vsftpd's logs — and wtmp for ProFTPD's logins; on Windows the
 Security, RDP and OpenSSH event logs), keeps counters — not log lines — for 48 hours and every 15 minutes sends a
 summary: per service, attempts, the number of distinct addresses and user names, logins after a series of failures,
 locked accounts. A login after a series of failures counts only from a network (IPv4 /24, IPv6 /64) the account has
-not logged in from within 90 days; these networks stay on the server, in the agent's state folder. To know them from
+not logged in from within 90 days; these networks stay on the server (on Linux in the collector's folder, on Windows
+in the agent's state folder). To know them from
 the start, on its first start the agent reads once the old logs still on the server (rotated and `.gz` ones too) for
 successful logins only. Addresses with 10 or more failures within an hour, and no successful login from them, are
 sent for the shared list of attacking addresses. Addresses with counts and the user names tried (for mail, sending
@@ -95,6 +100,37 @@ The signature is checked with `openssl` (OpenSSL 3: Debian 12+, Ubuntu 22.04+, R
 OpenSSL 1.1.1 cannot check Ed25519, so the installer needs `python3-cryptography` from the distribution's own
 repository. It explains why and installs it only after you agree (a question in the terminal, or
 `--install-python3-cryptography` in advance); without your consent it stops.
+
+What it installs (the unit texts are part of the signed agent file; `cybercop-agent setup` writes them, the installer
+calls it):
+
+- `/usr/local/bin/cybercop-agent` and the system user `cybercop-agent`;
+- `cybercop-agent.service`, under `cybercop-agent` **without any extra rights**: it talks to the control centre, sends
+  what the collector has gathered and downloads updates (download and check only). State folder
+  `/var/lib/cybercop-agent`, only for this user;
+- `cybercop-agent-collector.service` with `cybercop-agent-collector.timer`, every minute: the collector. It runs as
+  **root with reduced rights and never uses the network** (only local sockets are allowed: systemd, the journal,
+  Docker). Of root's rights it keeps two: `CAP_DAC_READ_SEARCH`, to read other users' files (package databases,
+  crontabs, `authorized_keys`, login logs, site files), and `CAP_SYS_PTRACE`, to see which process owns each listening
+  port. While it holds `CAP_SYS_PTRACE` it could also read other processes' memory (`/proc/<pid>/mem`); it does not,
+  and it drops this right right after reading the port owners, before anything else is collected, so the programs it
+  starts (journalctl, systemctl, rpm) do not get it either. The system file tree is read-only for it except its own
+  folder `/var/lib/cybercop-agent-collector`; same memory and processor limits as the agent. From the agent's folder
+  it reads only the intervals and whether «Check now» or password guessing details were asked for, never follows links
+  there and runs nothing from it. Collection rates are those of the agent before 0.8.0: login logs every minute, signs
+  of a break-in every 15 minutes, the inventory every 6 hours, after packages change, or on «Check now»;
+- `cybercop-agent-update.service` and `.path`, root: started when the agent has downloaded and checked a new signed
+  version — it checks the signature again on its own copy and installs only a newer signed version — or when the
+  agent asks for its units to be put in place (the request carries nothing else).
+
+When the collector has sent nothing fresh for a while, the agent does not send empty lists instead: its heartbeat
+tells the control centre, and the server's owner is notified after 30 minutes.
+
+From an earlier version the agent switches over by itself after the self-update: the collector's units first, the
+login-log position moved over (nothing is read twice), one collector run, and only then the agent's own unit loses
+its rights. If any step fails — also if the agent does not come up or does not see the collector's files within 90 s
+— everything is put back as it was, the agent keeps collecting the old way, the control centre sees why, and the switch
+is tried again after 6 hours.
 
 Remove the agent: `sudo sh install.sh --uninstall`, then revoke it in the control centre.
 

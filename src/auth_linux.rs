@@ -77,13 +77,24 @@ pub struct State {
     pub counters: Counters,
 }
 
+/// The state file name; the agent keeps it in its state folder, the collector in its own (root-only) folder.
+pub const STATE_FILE: &str = STATE;
+
 pub fn load() -> State {
-    fs::read(state::dir().join(STATE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    load_from(&state::dir())
 }
 
 pub fn save(s: &State) {
+    save_to(&state::dir(), s)
+}
+
+pub fn load_from(dir: &Path) -> State {
+    fs::read(dir.join(STATE)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+
+pub fn save_to(dir: &Path, s: &State) {
     if let Ok(b) = serde_json::to_vec(s) {
-        let _ = state::write_private(&state::dir().join(STATE), &b);
+        let _ = state::write_private(&dir.join(STATE), &b);
     }
 }
 

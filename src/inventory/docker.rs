@@ -1,5 +1,7 @@
-//! Docker images through the local socket (GET /images/json). The agent reads it only if the server owner has
-//! added the agent user to the docker group; otherwise the inventory says so.
+//! Docker images through the local socket: one read-only request, GET /images/json. Since 0.8.0 the collector (root
+//! with reduced rights, no network) reads it on every server with Docker, like the package list; the agent user
+//! does not need to be (and should not be) in the docker group. An agent still collecting the old way (before the
+//! switch to the collector) reads it only if it can open the socket.
 
 use serde::Serialize;
 use std::io::{Read, Write};
