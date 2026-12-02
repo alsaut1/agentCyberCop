@@ -1,7 +1,9 @@
 //! Docker images through the local socket: one read-only request, GET /images/json. Since 0.8.0 the collector (root
 //! with reduced rights, no network) reads it on every server with Docker, like the package list; the agent user
 //! does not need to be (and should not be) in the docker group. An agent still collecting the old way (before the
-//! switch to the collector) reads it only if it can open the socket.
+//! switch to the collector) reads it only if it can open the socket. Only when the daemon is already running: a
+//! stopped Docker whose socket is still active (socket activation) is reported as installed, not running, and not
+//! woken up.
 
 use serde::Serialize;
 use std::io::{Read, Write};
@@ -40,9 +42,23 @@ pub fn parse(body: &str) -> Vec<Image> {
         .unwrap_or_default()
 }
 
+/// The Docker daemon is already running: a process named dockerd. Read from /proc, without touching the socket — with
+/// socket activation (docker.socket) a connection would start a stopped daemon.
+pub fn daemon_running() -> bool {
+    let Ok(dir) = std::fs::read_dir("/proc") else { return false };
+    dir.flatten().any(|e| {
+        e.file_name().to_str().is_some_and(|n| n.bytes().all(|b| b.is_ascii_digit()))
+            && std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == "dockerd")
+    })
+}
+
 pub fn collect() -> Docker {
     if !std::path::Path::new(SOCKET).exists() {
         return Docker { state: "not_installed".into(), ..Default::default() };
+    }
+    // Installed but stopped: do not wake it up (decision of 2026-12-02).
+    if !daemon_running() {
+        return Docker { state: "not_running".into(), ..Default::default() };
     }
     let mut s = match UnixStream::connect(SOCKET) {
         Ok(s) => s,

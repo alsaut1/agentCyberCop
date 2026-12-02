@@ -13,7 +13,8 @@ Linux:
   against the security advisories of the distribution itself (with [Trivy](https://github.com/aquasecurity/trivy));
 - running services, listening ports with the owning process and the full path of its program (as the kernel shows
   it, with « (deleted)» when the file was removed or replaced), Docker images (one read-only request to the Docker
-  socket, like the package list; the agent's user does not need to be in the `docker` group — that would give the
+  socket, like the package list, and only when the Docker daemon is already running — a stopped Docker is reported
+  as installed, not running, and is never woken up through its socket; the agent's user does not need to be in the `docker` group — that would give the
   networked part full control over Docker; if you added it, remove it: `sudo gpasswd -d cybercop-agent docker`);
 - versions of site engines (WordPress with plugins, Joomla, Drupal);
 - signs of a break-in: new users (name, uid, home folder, shell) and who is in the `sudo`, `wheel` or `admin` group,
