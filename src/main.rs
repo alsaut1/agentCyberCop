@@ -10,6 +10,8 @@ mod collector;
 #[cfg(unix)]
 mod auth_parse;
 mod client;
+#[cfg_attr(windows, allow(dead_code))]
+mod crypto;
 mod daemon;
 #[cfg(unix)]
 mod indicators;

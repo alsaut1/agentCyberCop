@@ -17,6 +17,12 @@ Linux:
   as installed, not running, and is never woken up through its socket; the agent's user does not need to be in the `docker` group — that would give the
   networked part full control over Docker; if you added it, remove it: `sudo gpasswd -d cybercop-agent docker`);
 - versions of site engines (WordPress with plugins, Joomla, Drupal);
+- key exchange settings as they are, once a day: the `kexalgorithms` line of `sshd -T` and the `KexAlgorithms` lines
+  of its files, the `ssl_ecdh_curve` lines of the nginx configuration (read from the files, following `include`),
+  `tls_eecdh_auto_curves`, `smtpd_tls_eecdh_grade`, `tls_ffdhe_auto_groups` and the version from Postfix's `postconf`,
+  the `Groups` lines of `openssl.cnf` and of the system crypto policy, and the policy name. Each value is one line of
+  at most 200 characters with its file and line number, never the whole file. The agent does not judge them and
+  opens no connections for this: what they mean for post-quantum key exchange is decided by the control centre;
 - signs of a break-in: new users (name, uid, home folder, shell) and who is in the `sudo`, `wheel` or `admin` group,
   new SSH keys (fingerprint and the `authorized_keys` file, never the key itself or its comment), scheduled tasks
   (cron: file, schedule, the user it runs as, program path and a hash of the line), systemd timers with the unit they
@@ -36,6 +42,8 @@ Windows:
   says so); only the search runs, nothing is downloaded or installed. The control centre looks up which
   vulnerabilities each update fixes in Microsoft's Security Update Guide. For third-party programs only the list is
   kept;
+- if the OpenSSH server is installed: the `kexalgorithms` line of `sshd -T` and the `KexAlgorithms` lines of
+  `sshd_config`, once a day, as on Linux;
 - signs of a break-in: new users (and who is an administrator), new Task Scheduler tasks, new services, new
   listening ports. Tasks and services as name, program path and a hash of the whole command, never the arguments:
   the control centre sees that a task or a service now runs another program, other arguments or under another

@@ -8,7 +8,8 @@
 //! position in the login logs, counters, known networks — is in `state/`, root only.
 //!
 //! The rates are those of the agent before 0.8.0: login logs every minute, break-in indicators every 15 minutes,
-//! the inventory every 6 hours, right after packages change, or when the client presses «Check now».
+//! the inventory every 6 hours, right after packages change, or when the client presses «Check now». Key exchange
+//! settings (`crypto`) — once a day or on «Check now»; in between the inventory carries the last ones.
 
 use crate::state;
 use serde::{Deserialize, Serialize};
@@ -126,8 +127,9 @@ pub fn run() -> i32 {
     let old_stamp = fs::read_to_string(state_dir().join("packages.stamp")).unwrap_or_default();
 
     let ind_due = age(&ind_path, now).is_none_or(|a| a + 30 >= indicators_every);
+    let asked = requested(&request_inventory_file(), &inv_path);
     let inv_due = age(&inv_path, now).is_none_or(|a| a >= inventory_every)
-        || requested(&request_inventory_file(), &inv_path)
+        || asked
         || (!old_stamp.is_empty() && stamp != old_stamp);
 
     // Owners of the listening sockets need CAP_SYS_PTRACE; read them first (only when a report is due), then drop it.
@@ -165,7 +167,9 @@ pub fn run() -> i32 {
     }
 
     if inv_due {
-        let inv = crate::inventory::collect_with_ports(ports.unwrap_or_default());
+        // Key exchange settings: once a day (or on «Check now»), otherwise the last ones from state/.
+        let crypto = crate::crypto::cached(&state_dir(), now, asked);
+        let inv = crate::inventory::collect_with_ports(ports.unwrap_or_default(), Some(crypto));
         match write_out("inventory.json", &serde_json::to_vec(&inv).expect("json")) {
             Ok(()) => {
                 let _ = state::write_private(&state_dir().join("packages.stamp"), stamp.as_bytes());

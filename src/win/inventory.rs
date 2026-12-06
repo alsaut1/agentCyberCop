@@ -38,6 +38,9 @@ pub struct Inventory {
     pub services: Vec<Service>,
     pub ports: Vec<Port>,
     pub updates: super::updates::Updates,
+    /// OpenSSH server key exchange settings as they are (once a day, see `crypto`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crypto: Option<serde_json::Value>,
     pub errors: Vec<String>,
 }
 
@@ -462,6 +465,10 @@ pub fn addresses() -> Vec<String> {
 
 /// Full inventory, including the search for missing updates (seconds to minutes; run by the SYSTEM task).
 pub fn collect() -> Inventory {
+    collect_with(serde_json::to_value(crate::crypto::collect()).ok())
+}
+
+pub fn collect_with(crypto: Option<serde_json::Value>) -> Inventory {
     let mut errors = Vec::new();
     let software = software(&mut errors);
     let (services, by_pid) = services(&mut errors);
@@ -482,6 +489,7 @@ pub fn collect() -> Inventory {
         services,
         ports,
         updates,
+        crypto,
         errors,
     }
 }

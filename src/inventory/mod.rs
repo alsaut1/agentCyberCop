@@ -27,6 +27,9 @@ pub struct Inventory {
     pub ports: Vec<ports::Port>,
     pub docker: docker::Docker,
     pub webapps: Vec<webapps::WebApp>,
+    /// Key exchange settings as they are (once a day, see `crypto`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crypto: Option<serde_json::Value>,
     pub errors: Vec<String>,
 }
 
@@ -39,11 +42,11 @@ pub fn hostname() -> String {
 }
 
 pub fn collect() -> Inventory {
-    collect_with_ports(ports::collect())
+    collect_with_ports(ports::collect(), serde_json::to_value(crate::crypto::collect()).ok())
 }
 
 /// With the listening ports already read (the collector reads them first, then drops CAP_SYS_PTRACE).
-pub fn collect_with_ports(ports: Vec<ports::Port>) -> Inventory {
+pub fn collect_with_ports(ports: Vec<ports::Port>, crypto: Option<serde_json::Value>) -> Inventory {
     let mut errors = Vec::new();
     let packages = packages::collect(&mut errors);
     let services = services::collect(&mut errors);
@@ -60,6 +63,7 @@ pub fn collect_with_ports(ports: Vec<ports::Port>) -> Inventory {
         ports,
         docker: docker::collect(),
         webapps: webapps::collect(),
+        crypto,
         errors,
     }
 }

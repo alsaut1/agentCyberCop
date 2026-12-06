@@ -61,7 +61,9 @@ pub fn run() -> i32 {
     let due = age(&inv_path).is_none_or(|a| a >= every) || requested || stamp != old_stamp;
     if due {
         let _ = fs::remove_file(request_file());
-        let inv = inventory::collect();
+        // OpenSSH server settings: once a day (or on «Check now»), otherwise the last ones.
+        let crypto = crate::crypto::cached(&state::dir(), inventory::now(), requested);
+        let inv = inventory::collect_with(Some(crypto));
         match write("inventory.json", &serde_json::to_vec(&inv).expect("json")) {
             Ok(()) => {
                 let _ = write("software.stamp", stamp.as_bytes());
