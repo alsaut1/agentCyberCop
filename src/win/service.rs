@@ -66,10 +66,6 @@ fn mtime(name: &str) -> Option<SystemTime> {
 }
 
 fn work(stop: Receiver<()>) -> i32 {
-    if state::is_revoked() {
-        crate::log("revoked in the control centre, nothing to do");
-        return 0;
-    }
     let (cfg, key) = match (state::config(), state::key()) {
         (Ok(c), Ok(k)) => (c, k),
         _ => {
@@ -77,6 +73,24 @@ fn work(stop: Receiver<()>) -> i32 {
             return 1;
         }
     };
+    // «Revoked»: the pause (see `pause`), then the work loop again; the service stays running all the while.
+    loop {
+        if state::is_revoked() {
+            crate::log(&format!("started, version {}, paused: asking the control centre once at once", crate::VERSION));
+            let back = crate::pause::wait(&cfg, &key, |s| matches!(stop.recv_timeout(Duration::from_secs(s)), Err(RecvTimeoutError::Timeout)));
+            if !back {
+                crate::log("stopped");
+                return 0;
+            }
+        }
+        let code = work_loop(&cfg, &key, &stop);
+        if code != daemon::PAUSED {
+            return code;
+        }
+    }
+}
+
+fn work_loop(cfg: &state::Config, key: &ed25519_dalek::SigningKey, stop: &Receiver<()>) -> i32 {
     crate::log(&format!("started, version {}", crate::VERSION));
     let heartbeat_every = if cfg.heartbeat > 0 { cfg.heartbeat } else { 300 };
     let (mut last_hb, mut retry_inv_at) = (0u64, 0u64);
@@ -84,7 +98,7 @@ fn work(stop: Receiver<()>) -> i32 {
     loop {
         let now = crate::win::inventory::now();
         if now.saturating_sub(last_hb) >= heartbeat_every {
-            match daemon::heartbeat(&cfg, &key) {
+            match daemon::heartbeat(cfg, key) {
                 Ok(asked) => {
                     last_hb = now;
                     if asked.inventory {
@@ -108,7 +122,7 @@ fn work(stop: Receiver<()>) -> i32 {
                 continue;
             }
             let Ok(body) = std::fs::read(out_dir().join(file)) else { continue };
-            match client::signed(&cfg.server, &cfg.agent_id, &key, path, &body) {
+            match client::signed(&cfg.server, &cfg.agent_id, key, path, &body) {
                 Ok(_) => *sent = m,
                 Err(client::Error::Revoked) => return daemon::revoked(),
                 Err(e) => {

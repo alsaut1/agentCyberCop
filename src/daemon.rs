@@ -1,7 +1,8 @@
 //! The agent loop: heartbeat every 5 minutes, full inventory every 6 hours, right after packages change, or when the
 //! client presses «Check now». If the control centre is unreachable the inventory waits on disk and goes later.
+//! When it answers «revoked», the agent pauses (see `pause`) and comes back to this loop by itself.
 
-use crate::{client, state};
+use crate::{client, pause, state};
 #[cfg(unix)]
 use crate::inventory;
 #[cfg(unix)]
@@ -58,12 +59,11 @@ struct Timers {
     want_auth_details: bool,
 }
 
+/// What a work loop returns when the control centre answered «revoked»: the caller pauses, then starts the loop again.
+pub const PAUSED: i32 = -1;
+
 #[cfg(unix)]
 pub fn run() -> i32 {
-    if state::is_revoked() {
-        crate::log("revoked in the control centre, nothing to do");
-        return 0;
-    }
     let (cfg, key) = match (state::config(), state::key()) {
         (Ok(c), Ok(k)) => (c, k),
         _ => {
@@ -71,15 +71,27 @@ pub fn run() -> i32 {
             return 1;
         }
     };
-    // The unit decides: with the old unit (installed before 0.8.0) the agent still has the right to read other users'
-    // files and collects itself, as before, until the setup step has switched it to the collector. Without rights it
-    // only sends what the collector has left — never an empty list instead.
-    if crate::caps::has(crate::caps::CAP_DAC_READ_SEARCH) {
-        crate::log(&format!("started, version {}, collecting the old way until the collector is set up", crate::VERSION));
-        legacy(cfg, key)
-    } else {
-        crate::log(&format!("started, version {}, sending what the collector gathers", crate::VERSION));
-        with_collector(cfg, key)
+    loop {
+        if state::is_revoked() {
+            crate::log(&format!("started, version {}, paused: asking the control centre once at once", crate::VERSION));
+            pause::wait(&cfg, &key, |s| {
+                std::thread::sleep(Duration::from_secs(s));
+                true
+            });
+        }
+        // The unit decides: with the old unit (installed before 0.8.0) the agent still has the right to read other
+        // users' files and collects itself, as before, until the setup step has switched it to the collector. Without
+        // rights it only sends what the collector has left — never an empty list instead.
+        let code = if crate::caps::has(crate::caps::CAP_DAC_READ_SEARCH) {
+            crate::log(&format!("started, version {}, collecting the old way until the collector is set up", crate::VERSION));
+            legacy(cfg.clone(), key.clone())
+        } else {
+            crate::log(&format!("started, version {}, sending what the collector gathers", crate::VERSION));
+            with_collector(cfg.clone(), key.clone())
+        };
+        if code != PAUSED {
+            return code;
+        }
     }
 }
 
@@ -281,9 +293,8 @@ fn with_collector(cfg: state::Config, key: ed25519_dalek::SigningKey) -> i32 {
     }
 }
 
+/// The control centre answered «revoked»: pause (the caller's loop ends and the pause starts).
 pub fn revoked() -> i32 {
-    state::mark_revoked();
-    state::drop_pending("inventory");
-    crate::log("the control centre revoked this agent; stopping");
-    0
+    pause::enter();
+    PAUSED
 }

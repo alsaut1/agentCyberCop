@@ -13,6 +13,7 @@ mod client;
 #[cfg_attr(windows, allow(dead_code))]
 mod crypto;
 mod daemon;
+mod pause;
 #[cfg(unix)]
 mod indicators;
 #[cfg(unix)]

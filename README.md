@@ -90,6 +90,14 @@ reading of old logs about 0.5 s for a few MB, and about 2 s of wall time for 3 m
 
 File contents, databases, passwords, private keys, traffic.
 
+## When the control centre answers «revoked»
+
+The agent pauses instead of stopping: it collects and sends nothing, except one empty signed request every 3 hours to
+ask again (after 30 days of pause, once a day; it never gives up). When the control centre answers normally, the agent
+goes back to work by itself and takes an offered update at once. The pause survives a restart: at every start of the
+service the agent asks once at once. An agent that was really revoked sends nothing but these empty requests; to
+remove it for good, uninstall it (below).
+
 ## Install
 
 Take the installer from this repository, pinned to a release tag, and run it with the one-time code from the

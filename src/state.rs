@@ -15,7 +15,17 @@ const DEFAULT_DIR: &str = "/var/lib/cybercop-agent";
 const DEFAULT_DIR: &str = r"C:\ProgramData\CybercopAgent";
 
 pub fn dir() -> PathBuf {
+    #[cfg(test)]
+    if let Some(d) = TEST_DIR.with(|d| d.borrow().clone()) {
+        return d;
+    }
     std::env::var_os("CYBERCOP_AGENT_STATE").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(DEFAULT_DIR))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's own state folder (tests run in parallel threads; the environment would leak into the others).
+    pub static TEST_DIR: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 #[derive(Serialize, Deserialize, Debug, Clone)]
@@ -84,8 +94,13 @@ pub fn drop_pending(name: &str) {
     let _ = fs::remove_file(dir().join(format!("pending-{name}.json")));
 }
 
+/// The pause (see `pause`): written when the control centre answers «revoked», removed when it answers normally.
 pub fn mark_revoked() {
-    let _ = write_private(&dir().join("revoked"), b"revoked by the control centre\n");
+    let _ = write_private(&dir().join("revoked"), b"paused: the control centre answered that this agent is revoked\n");
+}
+
+pub fn clear_revoked() {
+    let _ = fs::remove_file(dir().join("revoked"));
 }
 
 pub fn is_revoked() -> bool {
