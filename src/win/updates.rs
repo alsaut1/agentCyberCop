@@ -135,6 +135,31 @@ pub fn search() -> Updates {
     up
 }
 
+/// The automatic update policy as it is: every value of the Windows Update policy keys (the WSUS address too — the
+/// control centre drops logins and address parameters on receipt). Empty — no policy, Windows decides by itself.
+pub const POLICY_KEYS: [&str; 2] =
+    [r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate", r"SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU"];
+
+pub fn policy() -> std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>> {
+    use winreg::enums::RegType;
+    let mut out = std::collections::BTreeMap::new();
+    for key in POLICY_KEYS {
+        let Ok(k) = RegKey::predef(HKEY_LOCAL_MACHINE).open_subkey_with_flags(key, KEY_READ | KEY_WOW64_64KEY) else { continue };
+        let mut values = std::collections::BTreeMap::new();
+        for (name, v) in k.enum_values().flatten() {
+            let value = match v.vtype {
+                RegType::REG_DWORD if v.bytes.len() >= 4 => serde_json::json!(u32::from_le_bytes(v.bytes[..4].try_into().unwrap())),
+                RegType::REG_QWORD if v.bytes.len() >= 8 => serde_json::json!(u64::from_le_bytes(v.bytes[..8].try_into().unwrap())),
+                RegType::REG_SZ | RegType::REG_EXPAND_SZ | RegType::REG_MULTI_SZ => serde_json::json!(v.to_string()),
+                _ => continue,
+            };
+            values.insert(name, value);
+        }
+        out.insert(format!(r"HKLM\{key}"), values);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[test]

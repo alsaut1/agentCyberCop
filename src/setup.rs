@@ -98,12 +98,16 @@ ReadWritePaths={dir}
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
-ProtectKernelModules=yes
+# Not ProtectKernelModules: the collector reads the list of built-in modules in /usr/lib/modules. It cannot load
+# modules all the same: the right to load them is not in its bounding set.
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 LockPersonality=yes
 UMask=0027
 MemoryMax=256M
+# A helper (dnf) killed at the memory limit does not stop the collector: the inventory goes without what it
+# would have given, with the error.
+OOMPolicy=continue
 CPUQuota=25%
 Nice=10
 TimeoutStartSec=15min
@@ -433,6 +437,10 @@ mod tests {
         assert!(c.contains("RestrictAddressFamilies=AF_UNIX\n") && c.contains("IPAddressDeny=any"));
         assert!(c.contains("SecureBits=noroot noroot-locked") && c.contains("ReadWritePaths=/var/lib/cybercop-agent-collector"));
         assert!(!c.contains("AF_INET"));
+        // 0.10.0: reads the built-in modules list, still cannot load modules.
+        assert!(!c.contains("ProtectKernelModules=yes") && !c.contains("CAP_SYS_MODULE"));
+        assert!(a.contains("ProtectKernelModules=yes"));
+        assert!(c.contains("OOMPolicy=continue"));
         assert!(updater_path_unit().contains("PathExists=/var/lib/cybercop-agent/update/ready"));
     }
 

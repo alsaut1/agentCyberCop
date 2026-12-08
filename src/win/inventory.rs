@@ -41,7 +41,14 @@ pub struct Inventory {
     /// OpenSSH server key exchange settings as they are (once a day, see `crypto`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub crypto: Option<serde_json::Value>,
+    /// 0.10.0: the automatic update policy as it is (registry key → value name → value).
+    pub auto_updates: AutoUpdates,
     pub errors: Vec<String>,
+}
+
+#[derive(Serialize, Debug, Default)]
+pub struct AutoUpdates {
+    pub policy: std::collections::BTreeMap<String, std::collections::BTreeMap<String, serde_json::Value>>,
 }
 
 #[derive(Serialize, Default, Debug)]
@@ -490,6 +497,7 @@ pub fn collect_with(crypto: Option<serde_json::Value>) -> Inventory {
         ports,
         updates,
         crypto,
+        auto_updates: AutoUpdates { policy: super::updates::policy() },
         errors,
     }
 }

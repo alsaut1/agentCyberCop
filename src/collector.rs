@@ -169,7 +169,7 @@ pub fn run() -> i32 {
     if inv_due {
         // Key exchange settings: once a day (or on «Check now»), otherwise the last ones from state/.
         let crypto = crate::crypto::cached(&state_dir(), now, asked);
-        let inv = crate::inventory::collect_with_ports(ports.unwrap_or_default(), Some(crypto));
+        let inv = crate::inventory::collect_with_ports(ports.unwrap_or_default(), Some(crypto), Some(&state_dir()));
         match write_out("inventory.json", &serde_json::to_vec(&inv).expect("json")) {
             Ok(()) => {
                 let _ = state::write_private(&state_dir().join("packages.stamp"), stamp.as_bytes());

@@ -31,7 +31,24 @@ Linux:
   and a hash of the whole command, users' own services from `~/.config/systemd/user` and `/etc/systemd/user` (read
   from the files), new listening ports, and when the package database last changed (so a change right after a
   package update can be told apart). Never the arguments of a command: the control centre sees that a task or a
-  service now runs another program, other arguments or as another user.
+  service now runs another program, other arguments or as another user;
+- kernel modules: the loaded ones (`/proc/modules`: name, size, which modules use it, state, taint flags) and the
+  built-in ones (`modules.builtin` of the running kernel, as it is);
+- what the package manager sees, with the inventory: the versions its lists offer for the installed packages and
+  which list or repository each comes from (on Ubuntu with the staged rollout percentage, `Phased-Update-Percentage`),
+  the packages on hold, when the lists were last updated. apt: the downloaded lists are read directly, and Ubuntu
+  Pro's own lists (`/var/lib/ubuntu-advantage/apt-esm`) when they are there. dnf: dnf itself is asked, offline
+  (`dnf -C repoquery`), on a copy of its cache made in the collector's private temporary folder, because dnf wants to
+  write next to its cache; nothing is written to the system's cache. Both are read again only when the lists or the
+  installed packages change;
+- package sources and automatic updates, as they are: `/etc/apt/sources.list` and `sources.list.d`, `/etc/dnf/dnf.conf`
+  and `/etc/yum.repos.d` line by line (without empty and comment lines, each line cut to 500 characters); the
+  `APT::Periodic` and `Unattended-Upgrade` lines of `apt-config dump`, the dnf-automatic or yum-cron settings, and
+  whether the update timers and services are enabled and running. Never read: apt's `auth.conf` and `auth.conf.d`.
+  If a source line or a `.repo` file holds a login, a password or a token, the agent does not cut it out: the control
+  centre drops logins, passwords, tokens and address parameters on receipt and never stores or shows them;
+- Ubuntu Pro: `/var/lib/ubuntu-advantage/status.json` without the account's and the contract's name and number. Never
+  read: Ubuntu Pro's `private` folder (its tokens).
 
 Windows:
 
@@ -44,6 +61,9 @@ Windows:
   kept;
 - if the OpenSSH server is installed: the `kexalgorithms` line of `sshd -T` and the `KexAlgorithms` lines of
   `sshd_config`, once a day, as on Linux;
+- the automatic update policy as it is: the values of the Windows Update policy keys
+  (`HKLM\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate` and its `AU` key), the WSUS address too — the control
+  centre drops logins and address parameters from it on receipt;
 - signs of a break-in: new users (and who is an administrator), new Task Scheduler tasks, new services, new
   listening ports. Tasks and services as name, program path and a hash of the whole command, never the arguments:
   the control centre sees that a task or a service now runs another program, other arguments or under another
@@ -88,7 +108,9 @@ reading of old logs about 0.5 s for a few MB, and about 2 s of wall time for 3 m
 
 ## What it never collects
 
-File contents, databases, passwords, private keys, traffic.
+Whole files (only the lines described above), databases, private keys, traffic, apt's `auth.conf` files and Ubuntu
+Pro's tokens. Passwords are never looked for; one written into a package source line reaches the control centre,
+which drops it on receipt (see above).
 
 ## When the control centre answers «revoked»
 
@@ -131,8 +153,11 @@ calls it):
   crontabs, `authorized_keys`, login logs, site files), and `CAP_SYS_PTRACE`, to see which process owns each listening
   port. While it holds `CAP_SYS_PTRACE` it could also read other processes' memory (`/proc/<pid>/mem`); it does not,
   and it drops this right right after reading the port owners, before anything else is collected, so the programs it
-  starts (journalctl, systemctl, rpm) do not get it either. The system file tree is read-only for it except its own
-  folder `/var/lib/cybercop-agent-collector`; same memory and processor limits as the agent. From the agent's folder
+  starts (journalctl, systemctl, rpm, dnf) do not get it either. It can read the kernel's module folder
+  (`/usr/lib/modules`, for the list of built-in modules) but cannot load modules: `CAP_SYS_MODULE` is not among its
+  rights. The system file tree is read-only for it except its own
+  folder `/var/lib/cybercop-agent-collector`; same memory and processor limits as the agent; a helper
+  it runs (`dnf`) that hits the memory limit is stopped alone, and the inventory goes without what it would have given. From the agent's folder
   it reads only the intervals and whether «Check now» or password guessing details were asked for, never follows links
   there and runs nothing from it. Collection rates are those of the agent before 0.8.0: login logs every minute, signs
   of a break-in every 15 minutes, the inventory every 6 hours, after packages change, or on «Check now»;
